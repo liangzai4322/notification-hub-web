@@ -32,3 +32,5 @@
 - 踩坑：旧 tests/client-lab.mjs 把旧启动语句写死，上一轮改入口后导致日报静音测试 3 项未执行；本轮同步测试入口，将此前隔离目录的 8 项刷新回归收入 owning web 仓库并补上联网恢复等用例。新增 CI 对所有用例执行 `node --test tests/*.test.cjs tests/*.test.mjs`。
 - 基准服务：`tests/browser-fixture.mjs`；输出与窄屏截图在本地 `artifacts/`（不含真实通知内容或凭据，已 gitignore）。报告 `docs/performance.html`。发布／回退只操作本轮网页改动，保留 docs/android/ 与其他人的新提交。
 - 发布状态以本轮最终发布与线上字节回读为准，后续有据追加；用户浏览器需刷新一次加载新版。
+
+- 本轮修复 PR：https://github.com/liangzai4322/notification-hub-web/pull/1 。新增 Web regression CI，回归结果以 PR 对应 head 为准；发布前需通过后再合并，禁止强推绕过别人的 main 变化。
