@@ -13,7 +13,14 @@
 网页入口在 [`docs/index.html`](docs/index.html)，发布源为 `main` 分支的 `/docs`。在项目根目录运行已有回归检查：
 
 ```sh
-node --test tests/attention-order.test.cjs
+node --test tests/*.test.cjs tests/*.test.mjs
 ```
 
 用隔离测试数据检查刷新、审批后的排序和手机工具栏。发布或接手前查阅 [交接记录](HANDOFF.MD)。
+
+
+## 刷新与网络恢复
+
+前台保持 SSE 实时连接；联网恢复或回到页面时立即同步，不继续等待断线退避。默认 8 条缓存先显示，只有列表请求成功才消除旧数据提示；后台不密集轮询。
+
+[网页性能验收说明](https://liangzai4322.github.io/notification-hub-web/performance.html) 区分正常同步、断网恢复及代码体积，不把隔离实验当成全网速度保证。

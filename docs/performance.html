@@ -1,0 +1,13 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>网页刷新优化验收 · 2026-12-08</title>
+<style>body{max-width:880px;margin:36px auto;padding:0 22px;font:16px/1.7 system-ui;color:#18212f;background:#f5f7fa}h1{font-size:28px}h2{font-size:19px;margin-top:28px}table{border-collapse:collapse;width:100%;background:white}td,th{text-align:left;padding:12px;border-bottom:1px solid #d8dee8}a{color:#2459a9}.note{color:#667085}code{overflow-wrap:anywhere}</style>
+<a href="./">← 通知中枢</a><h1>新通知同步：修复断线后的空等</h1>
+<p>旧通知已显示，等待的是新通知。本次未重做界面、未改渠道、未改数据库或安卓安装包。</p>
+<table><tr><th>同条件浏览器测试</th><th>旧版</th><th>新版</th></tr>
+<tr><td>网络恢复后的同步</td><td>30,344ms</td><td>209ms（约 145 倍）</td></tr>
+<tr><td>正常 SSE 更新，中位数</td><td>336ms</td><td>213ms（等待减少 37%）</td></tr></table>
+<p class="note">这是隔离浏览器的同输入对照：相同 8 条合成记录、相同 200ms API 延迟；恢复场景预置旧逻辑中真实存在的 30 秒退避状态，再发 online 事件。它不证明所有操作或你的生产网络都快 100 倍。</p>
+<h2>改了什么</h2><ul><li>恢复联网立即读取并重连，不继续等剩余的 30 秒退避。</li><li>删除收到变更后额外的 120ms 等待；保留一个在途请求和合并后的跟进，不加密集轮询。</li><li>手动刷新清除过期的跟进意图，避免重复拉取；复用时间格式化器，提前连接 API。</li><li>长连接恢复不再提前掩盖“列表仍旧”的提示；只有数据请求成功才解除该提示。</li></ul>
+<h2>没有凑“代码减半”</h2><p>运行时 JavaScript 为 23,907 → 24,028 bytes，298 → 302 行（+4 行），未减半。没有删除功能、换框架或将压缩行数当作简化。主要收益来自修正等待机制。</p>
+<h2>验证与边界</h2><p>18 项回归通过，390px 窄屏实测无横向溢出；覆盖来源／时间筛选、待处理排序、审批、日报静音、缓存、请求失败、重连及网络恢复。当前电脑生产网页优化前手动刷新 244–413ms，实际渲染约 0.3–1.1ms。此处未复现用户设备上的历史几十秒卡顿。</p>
+<p>生产 8 条列表仍返回约 22KB，其中约 16KB 为页面不使用的字段；后端精简尚未实施，不谎称这部分流量已省掉。用户浏览器上的最终同步体验仍需刷新到新版后观察。</p>
+<p id="publication">验收：18 项回归和隔离浏览器对照已通过；生产发布以 Pages 返回本页、主页回读一致为准。</p></html>

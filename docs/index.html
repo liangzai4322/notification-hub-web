@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
+  <link rel="preconnect" href="https://liangzai666.com" crossorigin>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23c7271a'/%3E%3Cpath d='M20 14h24v36H20z' fill='white'/%3E%3C/svg%3E">
   <title>通知中枢</title>
   <style>
@@ -228,9 +229,10 @@
     const labels = { open: '等待确认', confirmed: '已确认收到', lost: '通知遗失', informational: '无需确认' };
     const channelLabels = { wecom: '企业微信', weixin: '微信机器人', email: '邮件', serverchan: 'Server酱' };
     const statusLabels = { sent: '已发送', pending: '待发送', sending: '发送中', failed: '发送失败', cancelled: '已停止' };
+    const timeFormatter = new Intl.DateTimeFormat('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false });
 
     function show(id) { ['loading','notice','login','history'].forEach((name) => $(name).classList.toggle('hidden', name !== id)); }
-    function formatTime(value) { return value ? new Intl.DateTimeFormat('zh-CN', { month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false }).format(new Date(value)) : '—'; }
+    function formatTime(value) { return value ? timeFormatter.format(new Date(value)) : '—'; }
     function timeCategory(value) {
       const date = new Date(value); const now = new Date();
       const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -371,13 +373,14 @@
     }
     function requestHistoryRefresh() {
       if (realtimeRefreshTimer || document.visibilityState !== 'visible') return;
-      realtimeRefreshTimer = setTimeout(() => { realtimeRefreshTimer = null; loadHistory(false, true); }, 120);
+      realtimeRefreshTimer = setTimeout(() => { realtimeRefreshTimer = null; loadHistory(false, true); }, 0);
     }
     async function loadHistory(resetFilter = false, poll = false) {
       const token = localStorage.getItem('notificationHubSession');
       if (!token) { show('login'); return; }
       if (poll && historyRequest) { historyAgain = true; return; }
       historyRequest?.abort();
+      historyAgain = false;
       const controller = new AbortController(); historyRequest = controller;
       const timeout = setTimeout(() => controller.abort(), 6000);
       if (resetFilter) activeFilter = null;
@@ -435,7 +438,7 @@
       try {
         const response = await fetch(`${API}/v1/stream`, { headers: { accept:'text/event-stream', authorization:`Bearer ${token}` }, cache:'no-store', signal:controller.signal });
         if (!response.ok) throw Object.assign(new Error('STREAM_FAILED'), { status: response.status });
-        realtimeBackoff = 1000; $('syncError').classList.add('hidden');
+        realtimeBackoff = 1000;
         const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
         while (!controller.signal.aborted) {
           clearTimeout(heartbeatTimeout); heartbeatTimeout = setTimeout(abortStalledStream, 25000);
@@ -457,11 +460,13 @@
         if (!controller.signal.aborted || streamTimedOut) scheduleRealtimeRetry();
       }
     }
-    document.addEventListener('visibilitychange', () => {
+    function resumeRealtime() {
       if (document.visibilityState === 'visible' && !$('history').classList.contains('hidden') && !viewingTrash) {
         loadHistory(false, true); stopRealtime(); realtimeBackoff = 1000; connectRealtime();
       }
-    });
+    }
+    document.addEventListener('visibilitychange', resumeRealtime);
+    window.addEventListener('online', resumeRealtime);
 
     $('allNotifications').addEventListener('click', () => { viewingTrash = false; historyExpanded = false; loadHistory(true); connectRealtime(); });
     $('trashButton').addEventListener('click', () => { viewingTrash = !viewingTrash; activeFilter = null; historyExpanded = false; $('trashButton').textContent = viewingTrash ? '返回通知' : '回收站'; if (viewingTrash) stopRealtime(); loadHistory(true); if (!viewingTrash) connectRealtime(); });

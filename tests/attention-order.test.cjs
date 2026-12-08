@@ -18,7 +18,7 @@ function dashboard() {
     return elements.get(id);
   };
   const context = vm.createContext({
-    location: { hostname: 'localhost', search: '' }, URLSearchParams, Intl, Date,
+    location: { hostname: 'localhost', search: '' }, URLSearchParams, Intl, Date, window:{addEventListener(){}},
     setInterval() {}, clearInterval() {}, setTimeout() {}, clearTimeout() {}, AbortController,
     document: { getElementById: element, addEventListener() {}, createElement() {
       return { textContent: '', get innerHTML() { return String(this.textContent ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'); } };
@@ -30,7 +30,7 @@ function dashboard() {
     },
   });
   const html = fs.readFileSync(path.join(__dirname, '../docs/index.html'), 'utf8');
-  vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1].replace('if (confirmationToken) loadConfirmation(); else loadHistory().then(connectRealtime);', ''), context);
+  vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1].replace('if (confirmationToken) loadConfirmation(); else { restoreHistoryCache(); loadHistory(); connectRealtime(); }', ''), context);
   return { run: (code) => vm.runInContext(code, context), element, requests, values };
 }
 
