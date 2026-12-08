@@ -214,6 +214,8 @@
     let viewingTrash = false;
     let historyExpanded = false;
     let knownEventIds = null;
+    const historyCacheKey = 'notificationHubHistoryV1';
+    let historyRequest = null, historyAgain = false, realtimeRefreshTimer = null;
     let audioContext = null;
     let audioReady = false;
     let callMusicTimer = null;
@@ -323,7 +325,7 @@
 
     $('loginForm').addEventListener('submit', async (event) => {
       event.preventDefault(); $('loginError').textContent = '';
-      try { const data = await api('/v1/session', { method:'POST', body:JSON.stringify({ pin:$('pin').value }) }); localStorage.setItem('notificationHubSession', data.token); await loadHistory(); }
+      try { const data = await api('/v1/session', { method:'POST', body:JSON.stringify({ pin:$('pin').value }) }); clearHistoryCache(); localStorage.setItem('notificationHubSession', data.token); await loadHistory(); connectRealtime(); }
       catch (error) { $('loginError').textContent = error.status === 429 ? '尝试次数过多，请15分钟后再试。' : error.status === 401 ? '口令不正确。' : '网络或服务暂时异常，请稍后重试。'; }
     });
 
@@ -352,30 +354,69 @@
       $('historyList').innerHTML = pending.map((event) => eventCard(event)).join('') + [...groups].map(([name, rows], index) => `<details class="time-group" ${index === 0 && !pending.length ? 'open' : ''}><summary><span>${name}</span><small>${rows.length} 条</small></summary><div class="time-group-list">${rows.map((event) => eventCard(event)).join('')}</div></details>`).join('');
     }
 
+    function clearHistoryCache() {
+      historyRequest?.abort(); historyAgain = false; allEvents = []; knownEventIds = null;
+      localStorage.removeItem(historyCacheKey);
+    }
+    function restoreHistoryCache() {
+      if (!localStorage.getItem('notificationHubSession')) return;
+      try {
+        const saved = JSON.parse(localStorage.getItem(historyCacheKey));
+        if (!Array.isArray(saved?.events) || !saved.events.every((event) => event.id && event.createdAt)) return;
+        allEvents = saved.events.slice(0, 8); knownEventIds = new Set(allEvents.map((event) => event.id));
+        show('history'); renderHistory();
+        $('syncError').textContent = `本机缓存 · ${formatTime(saved.savedAt)} · 正在更新`;
+        $('syncError').classList.remove('hidden');
+      } catch { localStorage.removeItem(historyCacheKey); }
+    }
+    function requestHistoryRefresh() {
+      if (realtimeRefreshTimer || document.visibilityState !== 'visible') return;
+      realtimeRefreshTimer = setTimeout(() => { realtimeRefreshTimer = null; loadHistory(false, true); }, 120);
+    }
     async function loadHistory(resetFilter = false, poll = false) {
       const token = localStorage.getItem('notificationHubSession');
       if (!token) { show('login'); return; }
+      if (poll && historyRequest) { historyAgain = true; return; }
+      historyRequest?.abort();
+      const controller = new AbortController(); historyRequest = controller;
+      const timeout = setTimeout(() => controller.abort(), 6000);
+      if (resetFilter) activeFilter = null;
       try {
         const limit = viewingTrash || activeFilter || historyExpanded ? 500 : 8;
-        const data = await api(`${viewingTrash ? '/v1/trash' : '/v1/events'}?limit=${limit}${viewingTrash ? '' : '&order=attention'}`, { headers:{ authorization:`Bearer ${token}` } });
+        const data = await api(`${viewingTrash ? '/v1/trash' : '/v1/events'}?limit=${limit}${viewingTrash ? '' : '&order=attention'}`, { headers:{ authorization:`Bearer ${token}` }, signal:controller.signal });
+        if (historyRequest !== controller || localStorage.getItem('notificationHubSession') !== token) return;
+        // The list never renders delivery attempts; keep those out of DOM equality/cache work.
+        data.events = data.events.map(({ deliveries, ...event }) => event);
         if (!viewingTrash) {
           const nextIds = new Set(data.events.map((event) => event.id));
           if (knownEventIds && poll && alertEnabled) data.events.filter((event) => !knownEventIds.has(event.id) && event.status === 'open' && canAlert(event)).reverse().forEach((event) => event.level === 1 ? startCall(event) : event.level === 2 ? playLevelTwoSound(event) : null);
           if (knownEventIds) nextIds.forEach((id) => knownEventIds.add(id)); else knownEventIds = nextIds;
         }
+        const changed = !poll || JSON.stringify(allEvents) !== JSON.stringify(data.events);
         allEvents = data.events;
         $('syncError').classList.add('hidden');
-        if (resetFilter) activeFilter = null;
         show('history');
-        renderHistory();
+        if (changed) renderHistory();
+        if (!viewingTrash && !activeFilter && !historyExpanded) {
+          try { localStorage.setItem(historyCacheKey, JSON.stringify({ events:allEvents.slice(0, 8), savedAt:new Date().toISOString() })); } catch { /* A full cache never blocks the live list. */ }
+        }
       } catch (error) {
-        if (error.status === 401) { localStorage.removeItem('notificationHubSession'); show('login'); return; }
+        if (historyRequest !== controller) return;
+        if (error.status === 401) { clearHistoryCache(); localStorage.removeItem('notificationHubSession'); stopRealtime(); show('login'); return; }
+        $('syncError').textContent = '更新失败，已保留当前内容；请点刷新重试。';
         show('history'); $('syncError').classList.remove('hidden');
+      } finally {
+        clearTimeout(timeout);
+        if (historyRequest === controller) {
+          historyRequest = null;
+          if (historyAgain) { historyAgain = false; requestHistoryRefresh(); }
+        }
       }
     }
 
     function stopRealtime() {
       clearTimeout(realtimeRetryTimer); realtimeRetryTimer = null;
+      clearTimeout(realtimeRefreshTimer); realtimeRefreshTimer = null;
       realtimeController?.abort(); realtimeController = null;
     }
     function scheduleRealtimeRetry() {
@@ -388,27 +429,32 @@
       const token = localStorage.getItem('notificationHubSession');
       if (!token) return;
       const controller = new AbortController(); realtimeController = controller;
+      let streamTimedOut = false;
+      const abortStalledStream = () => { streamTimedOut = true; controller.abort(); };
+      let heartbeatTimeout = setTimeout(abortStalledStream, 7000);
       try {
         const response = await fetch(`${API}/v1/stream`, { headers: { accept:'text/event-stream', authorization:`Bearer ${token}` }, cache:'no-store', signal:controller.signal });
         if (!response.ok) throw Object.assign(new Error('STREAM_FAILED'), { status: response.status });
         realtimeBackoff = 1000; $('syncError').classList.add('hidden');
         const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = '';
         while (!controller.signal.aborted) {
+          clearTimeout(heartbeatTimeout); heartbeatTimeout = setTimeout(abortStalledStream, 25000);
           const chunk = await reader.read(); if (chunk.done) break;
           buffer += decoder.decode(chunk.value, { stream:true });
           let boundary;
           while ((boundary = buffer.indexOf('\n\n')) >= 0) {
             const message = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2);
-            if (message.split('\n').includes('event: refresh')) await loadHistory(false, true);
+            if (message.split('\n').some((line) => line === 'event: refresh' || line === 'event: ready')) requestHistoryRefresh();
           }
         }
       } catch (error) {
         if (controller.signal.aborted) return;
-        if (error.status === 401) { localStorage.removeItem('notificationHubSession'); stopRealtime(); show('login'); return; }
+        if (error.status === 401) { clearHistoryCache(); localStorage.removeItem('notificationHubSession'); stopRealtime(); show('login'); return; }
         $('syncError').classList.remove('hidden');
       } finally {
+        clearTimeout(heartbeatTimeout);
         if (realtimeController === controller) realtimeController = null;
-        if (!controller.signal.aborted) scheduleRealtimeRetry();
+        if (!controller.signal.aborted || streamTimedOut) scheduleRealtimeRetry();
       }
     }
     document.addEventListener('visibilitychange', () => {
@@ -451,9 +497,9 @@
       }
     });
 
-    $('logout').addEventListener('click', () => { stopRealtime(); localStorage.removeItem('notificationHubSession'); show('login'); });
+    $('logout').addEventListener('click', () => { stopRealtime(); clearHistoryCache(); localStorage.removeItem('notificationHubSession'); show('login'); });
     function escapeHtml(value) { const node = document.createElement('span'); node.textContent = value; return node.innerHTML; }
-    if (confirmationToken) loadConfirmation(); else loadHistory().then(connectRealtime);
+    if (confirmationToken) loadConfirmation(); else { restoreHistoryCache(); loadHistory(); connectRealtime(); }
   </script>
 </body>
 </html>
