@@ -17,7 +17,8 @@ export function clientLab(html) {
   }
   const sandbox = { URLSearchParams, Date, Intl, AbortController, TextDecoder, Set, Map, console,
     location: { hostname: 'localhost', search: '' }, AudioContext,
-    document: { getElementById: get, addEventListener() {}, createElement: element },
+    document: { getElementById: get, addEventListener() {}, createElement: element, visibilityState:'visible' },
+    addEventListener() {},
     localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) },
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
     speechSynthesis: { cancel() {}, resume() {}, speak() { stats.speech++; } }, SpeechSynthesisUtterance: class {},
@@ -26,7 +27,7 @@ export function clientLab(html) {
   sandbox.window = sandbox;
   const context = vm.createContext(sandbox);
   const script = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1];
-  const kickoff = 'if (confirmationToken) loadConfirmation(); else loadHistory().then(connectRealtime);';
+  const kickoff = 'if (confirmationToken) loadConfirmation(); else { restoreHistoryCache(); loadHistory(); connectRealtime(); }';
   if (!script?.includes(kickoff)) throw new Error('unexpected-client-entry');
   vm.runInContext(script.replace(kickoff, ''), context);
   return { stats, requests,
