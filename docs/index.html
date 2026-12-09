@@ -248,7 +248,7 @@
       const resumed = audioContext.state === 'suspended' ? audioContext.resume() : Promise.resolve();
       resumed.then(() => { audioReady = audioContext.state === 'running'; renderAlertToggle(); }).catch(() => {});
     }
-    document.addEventListener('pointerdown', unlockAudio, { passive:true });
+    document.addEventListener('click', unlockAudio, { passive:true });
 
     function tone(frequency, duration = .18, volume = .08, delay = 0) {
       unlockAudio();
@@ -479,7 +479,7 @@
       try { await loadHistory(); }
       finally { button.disabled = false; button.textContent = '刷新'; }
     });
-    $('historyList').addEventListener('click', async (click) => {
+    async function onHistoryClick(click) {
       const tag = click.target.closest('[data-filter]');
       if (tag) { activeFilter = { type: tag.dataset.filter, value: tag.dataset.filter === 'source' ? decodeURIComponent(tag.dataset.value) : tag.dataset.value }; await loadHistory(); return; }
       const button = click.target.closest('[data-action]');
@@ -507,11 +507,12 @@
           box.lastElementChild.onclick=()=>box.close();
           box.addEventListener('close',()=>box.remove(),{once:true});
           box.querySelector('.history-tags')?.remove();
-          box.addEventListener('click',ev=>{const a=ev.target.closest('[data-action]'); if(!a)return;box.close(); const proxy=document.createElement('button');proxy.hidden=true;Object.assign(proxy.dataset,a.dataset);item.append(proxy);proxy.click();proxy.remove();});
+          box.addEventListener('click',onHistoryClick);
           document.body.append(box);box.showModal();button.disabled=false;return;
         }
         const path = action === 'bug-approve' ? `/v1/events/${eventId}/bug-fix/approve` : action === 'bug-rollback' ? `/v1/bug-fixes/${encodeURIComponent(button.dataset.jobId)}/rollback` : action === 'restore' ? `/v1/trash/${eventId}/restore` : action === 'purge' ? `/v1/trash/${eventId}` : `/v1/events/${eventId}${action === 'confirm' ? '/confirm' : ''}`;
         await api(path, { method: ['confirm','bug-approve','bug-rollback','restore'].includes(action) ? 'POST' : 'DELETE', headers:{ authorization:`Bearer ${token}` } });
+        button.closest('dialog')?.close();
         if (callEventId === item.dataset.eventId) stopCall();
         await loadHistory();
         if (action === 'bug-approve' || action === 'confirm') $('historyList').scrollIntoView({ block:'start', behavior:'smooth' });

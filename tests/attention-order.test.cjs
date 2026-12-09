@@ -80,7 +80,7 @@ test('successful approval refreshes and brings the next item into view', async (
   const page = dashboard();
   page.values.set('notificationHubSession', 'local-test-session');
   const item = { dataset: { eventId: 'local-test-event' } };
-  const button = { dataset: { action: 'bug-approve' }, closest: () => item };
+  const button = { dataset: { action: 'bug-approve' }, closest: (selector) => selector==='dialog' ? null : item };
   await page.element('historyList').handlers.click({ target: { closest: (selector) => selector === '[data-action]' ? button : null } });
   assert.match(page.requests[0].url, /\/local-test-event\/bug-fix\/approve$/);
   assert.equal(page.requests[0].options.method, 'POST');
