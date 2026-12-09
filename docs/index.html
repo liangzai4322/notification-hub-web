@@ -520,7 +520,8 @@
         button.disabled = false;
         button.textContent = error.status === 401 ? '请重新登录' : '操作失败，重试';
       }
-    });
+    }
+    $('historyList').addEventListener('click',onHistoryClick);
 
     $('logout').addEventListener('click', () => { stopRealtime(); clearHistoryCache(); localStorage.removeItem('notificationHubSession'); show('login'); });
     function escapeHtml(value) { const node = document.createElement('span'); node.textContent = value; return node.innerHTML; }
