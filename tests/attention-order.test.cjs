@@ -69,9 +69,9 @@ test('list request retains eight-row page and explicitly requests attention orde
   const page = dashboard();
   page.values.set('notificationHubSession', 'local-test-session');
   await page.run('loadHistory()');
-  assert.match(page.requests[0].url, /\/v1\/events\?limit=8&order=attention$/);
+  assert.match(page.requests[0].url, /\/v1\/events\?limit=8&order=attention&view=summary$/);
   await page.run('historyExpanded=true; loadHistory()');
-  assert.match(page.requests[1].url, /limit=500&order=attention$/);
+  assert.match(page.requests[1].url, /limit=500&order=attention&view=summary$/);
   await page.run('viewingTrash=true; loadHistory()');
   assert.match(page.requests[2].url, /\/v1\/trash\?limit=500$/);
 });
@@ -80,10 +80,10 @@ test('successful approval refreshes and brings the next item into view', async (
   const page = dashboard();
   page.values.set('notificationHubSession', 'local-test-session');
   const item = { dataset: { eventId: 'local-test-event' } };
-  const button = { dataset: { action: 'bug-approve' }, closest: () => item };
+  const button = { dataset: { action: 'bug-approve' }, closest: (selector) => selector==='dialog' ? null : item };
   await page.element('historyList').handlers.click({ target: { closest: (selector) => selector === '[data-action]' ? button : null } });
   assert.match(page.requests[0].url, /\/local-test-event\/bug-fix\/approve$/);
   assert.equal(page.requests[0].options.method, 'POST');
-  assert.match(page.requests[1].url, /limit=8&order=attention$/);
+  assert.match(page.requests[1].url, /limit=8&order=attention&view=summary$/);
   assert.equal(page.element('historyList').scrolled, true);
 });
