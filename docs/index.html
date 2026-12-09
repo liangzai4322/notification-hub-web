@@ -142,6 +142,9 @@
     @media (max-width: 620px) {
       .shell { width: min(100% - 20px, 920px); padding-top: 18px; }
       .clock { display: none; }
+      .masthead { gap: 8px; }
+      .masthead-tools { gap: 6px; }
+      .sync-link { padding-inline: 8px; white-space: nowrap; }
       .panel-head, .timeline, .action-zone { padding-left: 19px; padding-right: 19px; }
       .status-strip { grid-template-columns: 1fr; padding: 17px 19px; }
       .countdown { text-align: left; margin-left: 23px; }
@@ -158,6 +161,7 @@
       <button class="brand" id="allNotifications" type="button" aria-label="查看全部通知"><span class="beacon" aria-hidden="true"></span><span><strong>通知中枢</strong><small>点击查看全部通知</small></span></button>
       <div class="masthead-tools">
         <a class="sync-link" href="https://liangzai4322.github.io/simple-netdisk-flomo/">无痕同步</a>
+        <a class="sync-link" href="./android/" aria-label="安卓下载">安卓下载</a>
         <time class="clock" id="clock"></time>
       </div>
     </header>
