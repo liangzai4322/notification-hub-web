@@ -336,10 +336,10 @@
       const bugLabels = { pending_approval:'等待审批', approved:'已批准，等待原电脑上线', running:'正在自动修复', succeeded:'修复成功', failed:'修复失败', timed_out:'执行超时', expired:'审批已过期', rollback_requested:'等待原电脑回滚', rolled_back:'已回滚', rollback_failed:'回滚失败' };
       const bugPanel = bug ? `<div class="bug-fix"><strong>Bug修复申请 · ${bugLabels[bug.status] || bug.status}</strong><p>${escapeHtml(bug.plan)}</p><div class="bug-files">影响文件：${bug.impactFiles.length ? bug.impactFiles.map(escapeHtml).join('、') : '由执行任务确认'}</div>${bug.resultSummary ? `<div class="bug-result">${escapeHtml(bug.resultSummary)}</div>` : ''}${bug.taskUrl ? `<a class="bug-link" href="${escapeHtml(bug.taskUrl)}">查看Codex任务</a>` : ''}${bug.prUrl ? ` · <a class="bug-link" href="${escapeHtml(bug.prUrl)}" target="_blank" rel="noopener">查看PR</a>` : ''}</div>` : '';
       const actions = trash ? '<button class="history-action restore" data-action="restore">恢复</button><button class="history-action delete" data-action="purge">彻底删除</button>' : `${bug?.status === 'pending_approval' ? '<button class="history-action approve" data-action="bug-approve">同意自动修复</button>' : ''}${bug?.status === 'succeeded' && bug.backupPath ? '<button class="history-action rollback" data-action="bug-rollback" data-job-id="'+escapeHtml(bug.id)+'">一键回滚</button>' : ''}${event.status === 'open' ? '<button class="history-action confirm" data-action="confirm">确认并停止提醒</button>' : ''}<button class="history-action delete" data-action="delete">删除</button>`;
-      return `<article class="history-item" data-event-id="${escapeHtml(event.id)}"><div class="history-top"><span class="badge level-${event.level}">LEVEL ${event.level}</span>${event.dailyOnly === true ? '<span class="meta">日报项</span>' : ''}<span class="meta">${formatTime(event.createdAt)}</span></div><h2>${escapeHtml(event.title)}</h2><p>${escapeHtml(event.body)}</p><div class="history-tags"><button class="filter-tag" data-filter="source" data-value="${encodeURIComponent(event.source)}">${escapeHtml(event.source)}</button><span class="device-tag">发送设备：${escapeHtml(event.device || '未知设备')}</span><button class="filter-tag time" data-filter="time" data-value="${timeCategory(event.createdAt)}">${timeCategory(event.createdAt)}</button><span class="meta">${escapeHtml(event.eventKey)}</span></div>${bugPanel}<div class="history-top" style="margin-top:12px"><span>${trash ? `删除于 ${formatTime(event.deletedAt)}` : ''}</span><strong>${labels[event.status] || event.status}</strong></div><div class="history-actions">${actions}</div></article>`;
+      return `<article class="history-item" data-event-id="${escapeHtml(event.id)}"><div class="history-top"><span class="badge level-${event.level}">LEVEL ${event.level}</span>${event.dailyOnly === true ? '<span class="meta">日报项</span>' : ''}<span class="meta">${formatTime(event.createdAt)}</span></div><h2>${escapeHtml(event.title)}</h2><p>${escapeHtml(event.body || '')}</p><div class="history-tags"><button class="filter-tag" data-filter="source" data-value="${encodeURIComponent(event.source)}">${escapeHtml(event.source)}</button><span class="device-tag">发送设备：${escapeHtml(event.device || '未知设备')}</span><button class="filter-tag time" data-filter="time" data-value="${timeCategory(event.createdAt)}">${timeCategory(event.createdAt)}</button><span class="meta">${escapeHtml(event.eventKey)}</span></div>${bugPanel}${!trash ? '<button class="history-action" data-action="details">查看详情'+(event.bugStatus==='pending_approval'?' · 待审批':'')+'</button>' : ''}<div class="history-top" style="margin-top:12px"><span>${trash ? `删除于 ${formatTime(event.deletedAt)}` : ''}</span><strong>${event.recoveredAt?'故障已恢复':(labels[event.status] || event.status)}</strong></div><div class="history-actions">${actions}</div></article>`;
     }
 
-    function needsAttention(event) { return event.bugFix?.status === 'pending_approval' || event.status === 'open'; }
+    function needsAttention(event) { return (event.bugStatus || event.bugFix?.status) === 'pending_approval' || event.status === 'open'; }
 
     function renderHistory() {
       const events = (activeFilter ? allEvents.filter((event) => activeFilter.type === 'source' ? event.source === activeFilter.value : timeCategory(event.createdAt) === activeFilter.value) : allEvents).slice().sort((a, b) => (viewingTrash ? 0 : Number(needsAttention(b)) - Number(needsAttention(a))) || Date.parse(b.createdAt) - Date.parse(a.createdAt));
@@ -386,7 +386,7 @@
       if (resetFilter) activeFilter = null;
       try {
         const limit = viewingTrash || activeFilter || historyExpanded ? 500 : 8;
-        const data = await api(`${viewingTrash ? '/v1/trash' : '/v1/events'}?limit=${limit}${viewingTrash ? '' : '&order=attention'}`, { headers:{ authorization:`Bearer ${token}` }, signal:controller.signal });
+        const data = await api(`${viewingTrash ? '/v1/trash' : '/v1/events'}?limit=${limit}${viewingTrash ? '' : '&order=attention&view=summary'}`, { headers:{ authorization:`Bearer ${token}` }, signal:controller.signal });
         if (historyRequest !== controller || localStorage.getItem('notificationHubSession') !== token) return;
         // The list never renders delivery attempts; keep those out of DOM equality/cache work.
         data.events = data.events.map(({ deliveries, ...event }) => event);
@@ -491,6 +491,25 @@
       try {
         const action = button.dataset.action;
         const eventId = encodeURIComponent(item.dataset.eventId);
+        if(action==='details') {
+          const {event}=await api('/v1/events/'+eventId,{headers:{authorization:'Bearer '+token}});
+          if(!item.isConnected || localStorage.getItem('notificationHubSession')!==token)return;
+          const trace=event.trace;
+          const time=t=>t?formatTime(t):'未知';
+          const lines=['中枢接收：'+time(trace.receivedAt)];
+          for(const d of trace.channels.filter(x=>x.acceptedAt || ['failed','sending'].includes(x.status)))
+            lines.push((channelLabels[d.channel]||d.channel)+'：'+(d.acceptedAt?'渠道受理 '+time(d.acceptedAt):d.status==='failed'?'失败':'处理中'));
+          lines.push('手机到达：未知','用户确认：'+(trace.confirmedAt?time(trace.confirmedAt):'尚未确认'));
+          if(event.incident)lines.push('故障上报 '+event.incident.observations+' 次；'+(event.incident.recoveredAt?'已恢复 '+time(event.incident.recoveredAt):'尚未恢复'));
+          const box=document.createElement('dialog'); box.style.cssText='max-width:min(92vw,580px);max-height:85vh;overflow:auto;border:1px solid #ccc;border-radius:12px';
+          box.innerHTML=eventCard(event).replace(/<button[^>]*data-action="details"[^>]*>[^<]*<\/button>/,'')+'<pre style="white-space:pre-wrap"></pre><button>关闭</button>';
+          box.querySelector('pre').textContent=lines.join('\n');
+          box.lastElementChild.onclick=()=>box.close();
+          box.addEventListener('close',()=>box.remove(),{once:true});
+          box.querySelector('.history-tags')?.remove();
+          box.addEventListener('click',ev=>{const a=ev.target.closest('[data-action]'); if(!a)return;box.close(); const proxy=document.createElement('button');proxy.hidden=true;Object.assign(proxy.dataset,a.dataset);item.append(proxy);proxy.click();proxy.remove();});
+          document.body.append(box);box.showModal();button.disabled=false;return;
+        }
         const path = action === 'bug-approve' ? `/v1/events/${eventId}/bug-fix/approve` : action === 'bug-rollback' ? `/v1/bug-fixes/${encodeURIComponent(button.dataset.jobId)}/rollback` : action === 'restore' ? `/v1/trash/${eventId}/restore` : action === 'purge' ? `/v1/trash/${eventId}` : `/v1/events/${eventId}${action === 'confirm' ? '/confirm' : ''}`;
         await api(path, { method: ['confirm','bug-approve','bug-rollback','restore'].includes(action) ? 'POST' : 'DELETE', headers:{ authorization:`Bearer ${token}` } });
         if (callEventId === item.dataset.eventId) stopCall();
