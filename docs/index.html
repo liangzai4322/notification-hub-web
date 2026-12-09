@@ -304,6 +304,20 @@
       update(); countdownTimer = setInterval(update, 1000);
     }
 
+    function deliveryTimeline(event) {
+      const trace=event.trace || {}, time=v=>v && Number.isFinite(Date.parse(v)) ? formatTime(v) : '未知';
+      const rows=trace.channels ?? (event.deliveries || []).map(d=>({...d,acceptedAt:d.status==='sent'?d.sentAt:null}));
+      const lines=['中枢接收：'+time(trace.receivedAt ?? event.createdAt)];
+      for(const d of rows) {
+        const receipt=d.acceptedAt ? '渠道受理 '+time(d.acceptedAt) : (d.status==='sent' ? '渠道受理时间未知' : statusLabels[d.status] || '状态未知');
+        lines.push((channelLabels[d.channel] || d.channel)+'：计划发送 '+time(d.scheduledAt)+' · '+receipt);
+      }
+      const confirmed=trace.confirmedAt ?? event.confirmedAt;
+      lines.push('手机到达：未知','用户确认：'+(confirmed ? time(confirmed) : event.status==='informational' ? '无需确认' : '尚未确认'));
+      if(event.incident)lines.push('故障上报 '+event.incident.observations+' 次；'+(event.incident.recoveredAt?'已恢复 '+time(event.incident.recoveredAt):'尚未恢复'));
+      return lines;
+    }
+
     function summarizeDeliveries(deliveries) {
       return ['wecom','email','serverchan'].map((channel) => {
         const rows = deliveries.filter((item) => item.channel === channel);
@@ -494,13 +508,7 @@
         if(action==='details') {
           const {event}=await api('/v1/events/'+eventId,{headers:{authorization:'Bearer '+token}});
           if(!item.isConnected || localStorage.getItem('notificationHubSession')!==token)return;
-          const trace=event.trace;
-          const time=t=>t?formatTime(t):'未知';
-          const lines=['中枢接收：'+time(trace.receivedAt)];
-          for(const d of trace.channels.filter(x=>x.acceptedAt || ['failed','sending'].includes(x.status)))
-            lines.push((channelLabels[d.channel]||d.channel)+'：'+(d.acceptedAt?'渠道受理 '+time(d.acceptedAt):d.status==='failed'?'失败':'处理中'));
-          lines.push('手机到达：未知','用户确认：'+(trace.confirmedAt?time(trace.confirmedAt):'尚未确认'));
-          if(event.incident)lines.push('故障上报 '+event.incident.observations+' 次；'+(event.incident.recoveredAt?'已恢复 '+time(event.incident.recoveredAt):'尚未恢复'));
+          const lines=deliveryTimeline(event);
           const box=document.createElement('dialog'); box.style.cssText='max-width:min(92vw,580px);max-height:85vh;overflow:auto;border:1px solid #ccc;border-radius:12px';
           box.innerHTML=eventCard(event).replace(/<button[^>]*data-action="details"[^>]*>[^<]*<\/button>/,'')+'<pre style="white-space:pre-wrap"></pre><button>关闭</button>';
           box.querySelector('pre').textContent=lines.join('\n');
