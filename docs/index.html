@@ -161,7 +161,7 @@
       <button class="brand" id="allNotifications" type="button" aria-label="查看全部通知"><span class="beacon" aria-hidden="true"></span><span><strong>通知中枢</strong><small>点击查看全部通知</small></span></button>
       <div class="masthead-tools">
         <a class="sync-link" href="https://liangzai4322.github.io/simple-netdisk-flomo/">无痕同步</a>
-        <a class="sync-link" href="./android/" aria-label="安卓下载">安卓下载</a>
+        <button class="sync-link" id="downloadAndroid" type="button" aria-label="安卓下载">安卓下载</button>
         <time class="clock" id="clock"></time>
       </div>
     </header>
@@ -246,6 +246,30 @@
     }
     function updateClock() { $('clock').textContent = new Intl.DateTimeFormat('zh-CN', { year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit', second:'2-digit', hour12:false }).format(new Date()); }
     setInterval(updateClock, 1000); updateClock();
+
+    async function downloadAndroidApk() {
+      const button = $('downloadAndroid');
+      if (button.disabled) return;
+      button.disabled = true;
+      try {
+        const response = await fetch('./android/SHA256SUMS', {cache:'no-store', signal:AbortSignal.timeout(10000)});
+        if (!response.ok) throw Error('manifest');
+        // The release publishes a single SHA-256 and its versioned APK filename.
+        const entry = (await response.text()).trim().match(/^[a-f0-9]{64}[ \t]+\*?(notification-hub-[0-9]+(?:\.[0-9]+)+(?:-[A-Za-z0-9.-]+)?\.apk)$/i);
+        if (!entry) throw Error('filename');
+        const link = document.createElement('a');
+        link.href = './android/' + entry[1];
+        link.download = entry[1];
+        document.body.append(link); link.click(); link.remove();
+        button.textContent = '安卓下载';
+      } catch {
+        button.textContent = '重试下载';
+      } finally {
+        button.disabled = false;
+        button.setAttribute('aria-label', button.textContent);
+      }
+    }
+    $('downloadAndroid').addEventListener('click', downloadAndroidApk);
 
     function unlockAudio() {
       audioContext ||= new (window.AudioContext || window.webkitAudioContext)();
