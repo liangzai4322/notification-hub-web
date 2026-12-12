@@ -2,7 +2,7 @@ import vm from 'node:vm';
 
 export function clientLab(html) {
   const stats = { tones: 0, speech: 0 }, elements = new Map(), requests = [];
-  let events = [];
+  let events = [], dnd={enabled:false,revision:0};
   const element = () => ({ textContent: '', innerHTML: '', disabled: false,
     classList: { values: new Set(['hidden']), add(v) { this.values.add(v); }, remove(v) { this.values.delete(v); },
       contains(v) { return this.values.has(v); }, toggle(v, on) { on ??= !this.values.has(v); on ? this.values.add(v) : this.values.delete(v); } },
@@ -22,7 +22,7 @@ export function clientLab(html) {
     localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v), removeItem: k => storage.delete(k) },
     setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
     speechSynthesis: { cancel() {}, resume() {}, speak() { stats.speech++; } }, SpeechSynthesisUtterance: class {},
-    fetch: async (url, options) => { requests.push({ url, method: options?.method || 'GET' }); return { ok: true, json: async () => ({ events }) }; },
+    fetch: async (url, options) => { requests.push({ url, method: options?.method || 'GET' }); return { ok: true, json: async () => ({ events,dnd }) }; },
   };
   sandbox.window = sandbox;
   const context = vm.createContext(sandbox);
@@ -31,8 +31,8 @@ export function clientLab(html) {
   if (!script?.includes(kickoff)) throw new Error('unexpected-client-entry');
   vm.runInContext(script.replace(kickoff, ''), context);
   return { stats, requests,
-    async refresh(rows, { initial = false, poll = true } = {}) {
-      events = rows;
+    async refresh(rows, { initial = false, poll = true, state=dnd } = {}) {
+      events = rows; dnd=state;
       if (!initial) vm.runInContext('knownEventIds ??= new Set()', context);
       await vm.runInContext(`loadHistory(false, ${poll})`, context);
     },

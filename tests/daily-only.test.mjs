@@ -40,3 +40,16 @@ test('client unknown policy, alert-off, confirmed and trash views cannot create 
   assert.equal(client.stats.tones,0); assert.equal(client.overlayVisible(),false);
 });
 
+
+test('two panels stop a call, keep quiet events visible and never replay them on resume',async()=>{
+  const clients=[clientLab(html),clientLab(html)];
+  for(const c of clients) {
+    await c.refresh([fixture('live',{level:1})]); assert.equal(c.overlayVisible(),true);
+    c.eval('applyDnd({enabled:true,revision:1})');assert.equal(c.overlayVisible(),false);
+    const quiet=fixture('quiet',{level:1,dndSkipped:true});
+    await c.refresh([quiet],{state:{enabled:true,revision:1}});
+    await c.refresh([quiet],{state:{enabled:false,revision:2}});
+    assert.match(c.card(quiet),/免打扰跳过/);assert.equal(c.stats.speech,1);
+    await c.refresh([quiet,fixture('next',{level:1})]);assert.equal(c.stats.speech,2);
+  }
+});
