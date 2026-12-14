@@ -324,6 +324,46 @@
       } finally { dndBusy=false; btn.disabled=!dnd; }
     });
 
+    // Only the two dashboard lists use the read-only route. The original origin
+    // remains responsible for sessions, live streams, detail, and all commands.
+    async function historyRead(path, options) {
+      const original = () => api(path, options);
+      if (location.origin !== 'https://liangzai4322.github.io' ||
+          !/^\/v1\/(?:events\?limit=(?:8|500)&order=attention&view=summary|trash\?limit=500)$/.test(path) ||
+          options.method || options.body || !options.headers?.authorization) return original();
+      const parent = options.signal;
+      const large = path.includes('limit=500');
+      for (const [base, budget] of [
+        ['https://xiaoxin.liangzai666.com:18443/notify/api/edge9', large ? 6500 : 1700],
+        [API + '/edge9', large ? 7000 : 5000]
+      ]) {
+        if (parent.aborted) throw new DOMException('Cancelled', 'AbortError');
+        const local = new AbortController();
+        const cancel = () => local.abort();
+        parent.addEventListener('abort', cancel, { once:true });
+        const timer = setTimeout(cancel, budget);
+        try {
+          const result = await fetch(base + path, {
+            method:'GET', headers:{authorization:options.headers.authorization}, signal:local.signal,
+            redirect:'error', credentials:'omit', referrerPolicy:'no-referrer', cache:'no-store'
+          });
+          if (result.status === 401 || result.status === 403) {
+            throw Object.assign(new Error('UNAUTHORIZED'), {status:result.status});
+          }
+          if (result.ok && ['xiaoxin','tokyo'].includes(result.headers.get('x-site-node'))) {
+            const data = await result.json();
+            if (Array.isArray(data?.events)) return data;
+          }
+        } catch (err) {
+          if (parent.aborted || err.status === 401 || err.status === 403) throw err;
+        } finally {
+          clearTimeout(timer);
+          parent.removeEventListener('abort', cancel);
+        }
+      }
+      return original();
+    }
+
     async function api(path, options = {}) {
       const response = await fetch(API + path, { ...options, headers: { 'content-type':'application/json', ...options.headers } });
       const data = await response.json().catch(() => ({ error:{ code:'INVALID_RESPONSE' } }));
@@ -445,11 +485,11 @@
       historyRequest?.abort();
       historyAgain = false;
       const controller = new AbortController(); historyRequest = controller;
-      const timeout = setTimeout(() => controller.abort(), 6000);
+      const timeout = setTimeout(() => controller.abort(), viewingTrash || activeFilter || historyExpanded ? 19500 : (location.origin === "https://liangzai4322.github.io" ? 10500 : 6000));
       if (resetFilter) activeFilter = null;
       try {
         const limit = viewingTrash || activeFilter || historyExpanded ? 500 : 8;
-        const data = await api(`${viewingTrash ? '/v1/trash' : '/v1/events'}?limit=${limit}${viewingTrash ? '' : '&order=attention&view=summary'}`, { headers:{ authorization:`Bearer ${token}` }, signal:controller.signal });
+        const data = await historyRead(`${viewingTrash ? '/v1/trash' : '/v1/events'}?limit=${limit}${viewingTrash ? '' : '&order=attention&view=summary'}`, { headers:{ authorization:`Bearer ${token}` }, signal:controller.signal });
         if (historyRequest !== controller || localStorage.getItem('notificationHubSession') !== token) return;
         if(data.dnd && data.dnd.revision<(dnd?.revision??0)) {historyAgain=true; return;}
         applyDnd(data.dnd);
