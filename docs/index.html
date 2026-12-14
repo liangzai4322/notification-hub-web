@@ -334,8 +334,8 @@
       const parent = options.signal;
       const large = path.includes('limit=500');
       for (const [base, budget] of [
-        ['https://xiaoxin.liangzai666.com:18443/notify/api/edge9', large ? 6500 : 1700],
-        [API + '/edge9', large ? 7000 : 5000]
+        ['https://xiaoxin.liangzai666.com:18443/notify/api/edge9', large ? 7500 : 2800],
+        [API + '/edge9', large ? 8500 : 6300]
       ]) {
         if (parent.aborted) throw new DOMException('Cancelled', 'AbortError');
         const local = new AbortController();
@@ -485,7 +485,7 @@
       historyRequest?.abort();
       historyAgain = false;
       const controller = new AbortController(); historyRequest = controller;
-      const timeout = setTimeout(() => controller.abort(), viewingTrash || activeFilter || historyExpanded ? 19500 : (location.origin === "https://liangzai4322.github.io" ? 10500 : 6000));
+      const timeout = setTimeout(() => controller.abort(), viewingTrash || activeFilter || historyExpanded ? 23000 : (location.origin === "https://liangzai4322.github.io" ? 13500 : 6000));
       if (resetFilter) activeFilter = null;
       try {
         const limit = viewingTrash || activeFilter || historyExpanded ? 500 : 8;
