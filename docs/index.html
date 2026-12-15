@@ -326,6 +326,36 @@
 
     // Only the two dashboard lists use the read-only route. The original origin
     // remains responsible for sessions, live streams, detail, and all commands.
+// One delayed alternate for idempotent list GETs only. Validate the complete body.
+async function backupList(urls,headers,check,limit,parent) {
+  if(!Promise.any)return fetch(urls[0],{method:'GET',headers,signal:parent,cache:'no-store',redirect:'error',credentials:'omit'});
+  const control=new AbortController();
+  const cancel=()=>control.abort();
+  if(parent?.aborted)throw new DOMException('Cancelled','AbortError');
+  parent?.addEventListener('abort',cancel,{once:true});
+  let wake;
+  const delay=new Promise(resolve=>{wake=resolve});
+  const start=setTimeout(wake,1250);
+  const expiry=setTimeout(cancel,limit);
+  async function read(url,second){
+    if(second)await delay;
+    if(control.signal.aborted)throw new DOMException('Cancelled','AbortError');
+    try{
+      const r=await fetch(url,{method:'GET',headers,credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal:control.signal});
+      if(r.status>=400 && r.status<500 && r.status!==408){
+        if(r.status===401 || r.status===403 || r.status===429)return new Response(null,{status:r.status,headers:r.headers});
+        const data=await r.text();
+        return new Response(data,{status:r.status,headers:r.headers});
+      }
+      if(!r.ok)throw Error('read failed');
+      const body=await r.arrayBuffer();
+      if(!check(r,JSON.parse(new TextDecoder().decode(body))))throw Error('incomplete result');
+      return new Response(body,{status:r.status,headers:r.headers});
+    }catch(e){wake();throw e}
+  }
+  try{return await Promise.any([read(urls[0],false),read(urls[1],true)])}
+  finally{cancel();wake();clearTimeout(start);clearTimeout(expiry);parent?.removeEventListener('abort',cancel)}
+}
     async function historyRead(path, options) {
       const original = () => api(path, options);
       if (location.origin !== 'https://liangzai4322.github.io' ||
@@ -335,7 +365,6 @@
       const large = path.includes('limit=500');
       for (const [base, budget] of [
         ['https://xiaoxin.liangzai666.com:18443/notify/api/edge9', large ? 7500 : 2800],
-        [API + '/edge9', large ? 8500 : 6300]
       ]) {
         if (parent.aborted) throw new DOMException('Cancelled', 'AbortError');
         const local = new AbortController();
@@ -361,7 +390,18 @@
           parent.removeEventListener('abort', cancel);
         }
       }
-      return original();
+      if (parent.aborted) throw new DOMException('Cancelled','AbortError');
+      try {
+        const r=await backupList([API+'/edge9'+path,'https://www.liangzai666.com/notify/api/edge9'+path],
+          {authorization:options.headers.authorization},
+          (r,data)=>['xiaoxin','tokyo'].includes(r.headers.get('x-site-node')) && Array.isArray(data?.events),
+          large?8500:6300,parent);
+        if(!r.ok)throw Object.assign(new Error('HTTP '+r.status),{status:r.status});
+        return await r.json();
+      } catch(err) {
+        if(parent.aborted || err.status)throw err;
+        return original();
+      }
     }
 
     async function api(path, options = {}) {
