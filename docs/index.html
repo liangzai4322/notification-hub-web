@@ -197,7 +197,7 @@
     </section>
 
     <section id="history" class="hidden">
-      <div class="history-head"><div><p class="eyebrow">Delivery archive</p><h1 id="historyTitle">通知记录</h1><p class="filter-summary hidden" id="filterSummary"></p></div><div class="history-tools"><button class="filter-clear hidden" id="clearFilter">查看全部</button><button class="filter-clear" id="refreshHistory" type="button">刷新</button><button class="filter-clear" id="dndToggle" type="button" aria-pressed="false" disabled>全局免打扰</button><button class="filter-clear" id="alertToggle" aria-pressed="true">提示：开</button><button class="filter-clear" id="trashButton">回收站</button><button class="subtle-button" id="logout">退出</button></div></div>
+      <div class="history-head"><div><p class="eyebrow">Delivery archive</p><h1 id="historyTitle">通知记录</h1><p class="filter-summary hidden" id="filterSummary"></p></div><div class="history-tools"><button class="filter-clear hidden" id="clearFilter">查看全部</button><button class="filter-clear" id="refreshHistory" type="button">刷新</button><button class="filter-clear" id="dndToggle" type="button" aria-pressed="false" disabled>全局免打扰</button><button class="filter-clear" id="alertToggle" aria-pressed="true">本机声音：开</button><button class="filter-clear" id="trashButton">回收站</button><button class="subtle-button" id="logout">退出</button></div></div>
       <div class="sync-error hidden" id="syncError">网络暂时异常，正在自动重试；登录状态已保留。</div>
       <div class="history-list" id="historyList"></div>
       <button class="history-expand hidden" id="expandHistory" type="button">展开更多</button>
@@ -301,9 +301,16 @@
       if ('speechSynthesis' in window) { const voice = new SpeechSynthesisUtterance(`紧急通知，来自${event.source}。${event.title}`); voice.lang = 'zh-CN'; voice.rate = .9; window.speechSynthesis.resume?.(); window.speechSynthesis.speak(voice); }
     }
     $('hangup').addEventListener('click', stopCall);
-    function renderAlertToggle() { $('alertToggle').textContent = `提示：${alertEnabled ? '开' : '关'}${alertEnabled && !audioReady ? ' · 点此启用声音' : ''}`; $('alertToggle').setAttribute('aria-pressed', String(alertEnabled)); }
+    function renderAlertToggle() { $('alertToggle').textContent = `本机声音：${alertEnabled ? '开' : '关'}${alertEnabled && !audioReady ? ' · 点此启用声音' : ''}`; $('alertToggle').setAttribute('aria-pressed', String(alertEnabled)); }
     $('alertToggle').addEventListener('click', () => { alertEnabled = !alertEnabled; localStorage.setItem('notificationHubAlerts', alertEnabled ? 'on' : 'off'); if (!alertEnabled) stopCall(); else unlockAudio(); renderAlertToggle(); });
     renderAlertToggle();
+    const replicatedHistory=location.origin==='https://liangzai4322.github.io';
+    async function readManualDnd(token) {
+      try {
+        const state=await api('/v1/settings/dnd',{cache:'no-store',headers:{authorization:'Bearer '+token},signal:AbortSignal.timeout(6500)});
+        if(localStorage.getItem('notificationHubSession')===token) applyDnd(state);
+      } catch { /* Only primary settings or its authenticated stream may enable the control. */ }
+    }
     function applyDnd(state) {
       if(typeof state?.enabled!=='boolean'||!Number.isSafeInteger(state.revision)||state.revision<(dnd?.revision??0)) return;
       dnd=state;
@@ -320,7 +327,9 @@
         applyDnd(await api('/v1/settings/dnd',{method:'POST',headers:{authorization:'Bearer '+localStorage.getItem('notificationHubSession')},body:JSON.stringify({enabled:!dnd.enabled,revision:dnd.revision})}));
       } catch(e) {
         if(e.data?.dnd) applyDnd(e.data.dnd);
-        else { $('syncError').classList.remove('hidden'); await loadHistory(); }
+        else await readManualDnd(localStorage.getItem('notificationHubSession'));
+        $('syncError').textContent=e.status===409?'另一设备已更改免打扰，请核对后再操作。':'免打扰保存未确认，请刷新后核对。';
+        $('syncError').classList.remove('hidden');
       } finally { dndBusy=false; btn.disabled=!dnd; }
     });
 
@@ -523,7 +532,7 @@ async function backupList(urls,headers,check,limit,parent) {
     }
 
     function clearHistoryCache() {
-      historyRequest?.abort(); historyAgain = false; allEvents = []; knownEventIds = null;
+      historyRequest?.abort(); historyAgain = false; allEvents = []; knownEventIds = null; dnd=null; $('dndToggle').disabled=true; $('dndToggle').textContent='全局免打扰';
       localStorage.removeItem(historyCacheKey);
     }
     function restoreHistoryCache() {
@@ -554,8 +563,7 @@ async function backupList(urls,headers,check,limit,parent) {
         const limit = viewingTrash || activeFilter || historyExpanded ? 500 : 8;
         const data = await historyRead(`${viewingTrash ? '/v1/trash' : '/v1/events'}?limit=${limit}${viewingTrash ? '' : '&order=attention&view=summary'}`, { headers:{ authorization:`Bearer ${token}` }, signal:controller.signal });
         if (historyRequest !== controller || localStorage.getItem('notificationHubSession') !== token) return;
-        if(data.dnd && data.dnd.revision<(dnd?.revision??0)) {historyAgain=true; return;}
-        applyDnd(data.dnd);
+        if(!replicatedHistory) applyDnd(data.dnd);
         // The list never renders delivery attempts; keep those out of DOM equality/cache work.
         data.events = data.events.map(({ deliveries, ...event }) => event);
         if (!viewingTrash) {
@@ -600,6 +608,7 @@ async function backupList(urls,headers,check,limit,parent) {
       if (viewingTrash || realtimeController) return;
       const token = localStorage.getItem('notificationHubSession');
       if (!token) return;
+      if(replicatedHistory && !dnd) void readManualDnd(token);
       const controller = new AbortController(); realtimeController = controller;
       let streamTimedOut = false;
       const abortStalledStream = () => { streamTimedOut = true; controller.abort(); };
@@ -636,6 +645,7 @@ async function backupList(urls,headers,check,limit,parent) {
     }
     function resumeRealtime() {
       if (document.visibilityState === 'visible' && !$('history').classList.contains('hidden') && !viewingTrash) {
+        if(replicatedHistory && dnd) void readManualDnd(localStorage.getItem('notificationHubSession'));
         loadHistory(false, true); stopRealtime(); realtimeBackoff = 1000; connectRealtime();
       }
     }
@@ -650,6 +660,7 @@ async function backupList(urls,headers,check,limit,parent) {
       const button = $('refreshHistory');
       if (button.disabled) return;
       button.disabled = true; button.textContent = '刷新中…';
+      if(replicatedHistory) void readManualDnd(localStorage.getItem('notificationHubSession'));
       try { await loadHistory(); }
       finally { button.disabled = false; button.textContent = '刷新'; }
     });
