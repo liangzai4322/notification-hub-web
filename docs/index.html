@@ -228,7 +228,7 @@
     let realtimeController = null;
     let realtimeRetryTimer = null;
     let realtimeBackoff = 1000;
-    let dnd=null, dndBusy=false;
+    let dnd=null, dndBusy=false, quietActive=false;
     const sounding=new Set();
     let alertEnabled = localStorage.getItem('notificationHubAlerts') !== 'off';
     const $ = (id) => document.getElementById(id);
@@ -287,7 +287,7 @@
       oscillator.frequency.value = frequency; oscillator.type = 'sine'; gain.gain.setValueAtTime(volume, start); gain.gain.exponentialRampToValueAtTime(.001, start + duration);
       oscillator.connect(gain).connect(audioContext.destination); sounding.add(oscillator); oscillator.onended=()=>sounding.delete(oscillator); oscillator.start(start); oscillator.stop(start + duration);
     }
-    function canAlert(event) { return dnd?.enabled === false && !event.dndSkipped && event.dailyOnly === false; }
+    function canAlert(event) { return dnd?.enabled === false && !quietActive && !event.dndSkipped && event.dailyOnly === false; }
     function playLevelTwoSound(event) { if (!canAlert(event)) return; tone(740, .16); tone(980, .2, .07, .18); }
     function stopCall() {
       clearInterval(callMusicTimer); callMusicTimer = null; callEventId = null;
@@ -311,12 +311,20 @@
         if(localStorage.getItem('notificationHubSession')===token) applyDnd(state);
       } catch { /* Only primary settings or its authenticated stream may enable the control. */ }
     }
+    function applyQuiet(state) {
+      if(typeof state?.active!=='boolean') return;
+      quietActive=state.active;
+      $('dndToggle').title=quietActive?'定时静默中；结束后投递待发通知':'手动免打扰开启时只保留记录，不补发';
+      if(quietActive) silenceAlerts();
+    }
+    function silenceAlerts() {
+      stopCall(); for(const tone of sounding) {try {tone.stop();} catch {}} sounding.clear();
+    }
     function applyDnd(state) {
       if(typeof state?.enabled!=='boolean'||!Number.isSafeInteger(state.revision)||state.revision<(dnd?.revision??0)) return;
       dnd=state;
-      if(state.enabled) {
-        stopCall(); for(const tone of sounding) { try {tone.stop();}catch{} } sounding.clear();
-      }
+      applyQuiet(state.quiet);
+      if(state.enabled) silenceAlerts();
       const btn=$('dndToggle');
       btn.disabled=dndBusy; btn.textContent='全局免打扰：'+(state.enabled?'开':'关'); btn.setAttribute('aria-pressed',String(state.enabled));
     }
@@ -532,7 +540,7 @@ async function backupList(urls,headers,check,limit,parent) {
     }
 
     function clearHistoryCache() {
-      historyRequest?.abort(); historyAgain = false; allEvents = []; knownEventIds = null; dnd=null; $('dndToggle').disabled=true; $('dndToggle').textContent='全局免打扰';
+      historyRequest?.abort(); historyAgain = false; allEvents = []; knownEventIds = null; dnd=null; quietActive=false; $('dndToggle').disabled=true; $('dndToggle').textContent='全局免打扰';
       localStorage.removeItem(historyCacheKey);
     }
     function restoreHistoryCache() {
@@ -625,9 +633,9 @@ async function backupList(urls,headers,check,limit,parent) {
           let boundary;
           while ((boundary = buffer.indexOf('\n\n')) >= 0) {
             const message = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2);
-            if(/^event: (ready|dnd)$/m.test(message)) {
+            if(/^event: (ready|dnd|quiet)$/m.test(message)) {
               const line=message.split('\n').find(v=>v.startsWith('data:'));
-              if(line) try {applyDnd(JSON.parse(line.slice(5)));} catch {}
+              if(line) try { (message.startsWith('event: quiet') ? applyQuiet : applyDnd)(JSON.parse(line.slice(5))); } catch {}
               if(message.startsWith('event: dnd')) requestHistoryRefresh();
             }
             if (message.split('\n').some((line) => line === 'event: refresh' || line === 'event: ready')) requestHistoryRefresh();
