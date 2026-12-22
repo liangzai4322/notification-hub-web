@@ -53,3 +53,13 @@ test('two panels stop a call, keep quiet events visible and never replay them on
     await c.refresh([quiet,fixture('next',{level:1})]);assert.equal(c.stats.speech,2);
   }
 });
+
+test("scheduled quiet hides an active call without changing manual DND and restores new alerts",async()=>{
+  const c=clientLab(html);
+  await c.refresh([fixture("urgent",{level:1})]);assert.equal(c.overlayVisible(),true);
+  c.eval("applyQuiet({active:true})");assert.equal(c.overlayVisible(),false);
+  await c.refresh([fixture("overnight",{level:1})]);assert.equal(c.stats.speech,1);
+  assert.equal(c.eval("dnd.enabled"),false);
+  c.eval("applyQuiet({active:false})");
+  await c.refresh([fixture("morning",{level:1})]);assert.equal(c.stats.speech,2);
+});
